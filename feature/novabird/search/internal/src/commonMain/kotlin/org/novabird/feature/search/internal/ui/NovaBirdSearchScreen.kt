@@ -51,6 +51,9 @@ import org.novabird.feature.search.internal.resources.novabird_search_has_more
 import org.novabird.feature.search.internal.resources.novabird_search_hint
 import org.novabird.feature.search.internal.resources.novabird_search_more_by_date
 import org.novabird.feature.search.internal.resources.novabird_search_no_results
+import org.novabird.feature.search.internal.resources.novabird_search_partial
+import org.novabird.feature.search.internal.resources.novabird_search_partial_or
+import org.novabird.feature.search.internal.resources.novabird_search_quoted
 import org.novabird.feature.search.internal.resources.novabird_search_similar_busy
 import org.novabird.feature.search.internal.resources.novabird_search_similar_count
 import org.novabird.feature.search.internal.resources.novabird_search_similar_label
@@ -136,6 +139,14 @@ internal fun NovaBirdSearchContent(
                 ButtonText(
                     text = stringResource(Res.string.novabird_search_did_you_mean, suggestion),
                     onClick = { onEvent(Event.ApplySuggestion) },
+                )
+            }
+            if (!state.hasError && result != null && result.missingWords.isNotEmpty()) {
+                val or = stringResource(Res.string.novabird_search_partial_or)
+                val words = result.missingWords.map { stringResource(Res.string.novabird_search_quoted, it) }
+                TextBodySmall(
+                    text = stringResource(Res.string.novabird_search_partial, words.joinToString(" $or ")),
+                    color = BoltTheme.colors.onSurfaceVariant,
                 )
             }
             when {

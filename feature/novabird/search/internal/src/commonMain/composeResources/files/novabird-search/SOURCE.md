@@ -1,7 +1,8 @@
 # Herkunft
 
 Unveränderte Kopie (ohne `indexer/indexer.js`, siehe unten) von `novabird-search/db/src` aus dem NovaBird-Repository
-(Branch `novabird-2.0`, Commit `16b7058` (Abwertung älterer Mails aus 9a51390), Stand 07.11.2026).
+(Branch `novabird-2.0`, Stand NovaBird 2.0 RC4 vom 07.12.2026 19:43, noch nicht committet: Weiterleitungen, Zitate und
+Signatur, zusammengezogene Nummern, Rückfall „ein Wort weniger“, seltene Wörter, Suchhinweise; TEXT_NORM_VERSION 3).
 
 Nicht hier ändern: Änderungen gehören in NovaBird-Search und werden dann neu kopiert
 (Ordner `src` ersetzen, `src/indexer/indexer.js` stattdessen nach

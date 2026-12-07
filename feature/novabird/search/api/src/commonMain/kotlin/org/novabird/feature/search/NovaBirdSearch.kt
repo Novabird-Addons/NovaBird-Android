@@ -136,6 +136,11 @@ data class SearchResult(
     val hasMore: Boolean = false,
     /** How older mails count less in this query (core `ageOptions`), opaque. Used by [NovaBirdSearch.addSimilar]. */
     val age: String = "{}",
+    /**
+     * No mail contains all words of the query: the hits are those that lack exactly one word, these words (as typed).
+     * Empty for a normal result (core `partial`, like the desktop).
+     */
+    val missingWords: List<String> = emptyList(),
 )
 
 data class SearchChip(

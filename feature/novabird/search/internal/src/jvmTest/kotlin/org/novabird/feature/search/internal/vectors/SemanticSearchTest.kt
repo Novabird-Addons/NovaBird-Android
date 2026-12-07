@@ -1,8 +1,10 @@
 package org.novabird.feature.search.internal.vectors
 
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
+import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -177,6 +179,35 @@ class SemanticSearchTest {
 
         assertThat(vectorCount()).isEqualTo(2L)
         assertThat(similarIds(search("Kosten"))).containsExactly("m1@x.example")
+    }
+
+    @Test
+    fun `vectors use the own text of a mail, reading the index again queues nothing`() = runBlocking<Unit> {
+        fill()
+        mail(
+            4,
+            "WG: Angebot",
+            "petra@firma.example",
+            "Zur Info\n\n-------- Weitergeleitete Nachricht --------\nBetreff: Angebot\n\nAngebot über zwölf Hochbeete",
+            DAY_OCT_1,
+        )
+
+        indexer.indexChanges()
+        val queued = queueTexts()
+        semanticIndex.indexVectors { false }
+        core.engine().withMainDatabase { db ->
+            db.execute("UPDATE meta SET value = '2' WHERE key = 'text_norm'", JsonArray(emptyList()))
+        }
+        val again = indexer.indexChanges()
+
+        assertThat(queued.single()).contains("Zur Info")
+        assertThat(queued.single()).doesNotContain("Hochbeete")
+        assertThat(again.indexed).isEqualTo(4)
+        assertThat(queueCount()).isEqualTo(0L)
+    }
+
+    private suspend fun queueTexts(): List<String> = core.engine().withMainDatabase { db ->
+        db.select("SELECT text FROM nb_vec_queue", JsonArray(emptyList())).map { it.jsonArray[0].jsonPrimitive.content }
     }
 
     private suspend fun search(text: String): SearchResult =

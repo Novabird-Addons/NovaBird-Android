@@ -278,6 +278,9 @@ constructor(
             relevantRows = (result["relevant"] as? JsonArray)?.toString() ?: "[]",
             hasMore = result["more"]?.jsonPrimitive?.booleanOrNull == true,
             age = (result["age"] as? JsonObject)?.toString() ?: "{}",
+            missingWords = ((result["partial"] as? JsonObject)?.get("missing") as? JsonArray)
+                ?.map { it.jsonPrimitive.content }
+                .orEmpty(),
         )
     }
 

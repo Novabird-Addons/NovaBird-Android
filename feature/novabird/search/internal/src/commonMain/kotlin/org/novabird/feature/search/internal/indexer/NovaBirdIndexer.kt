@@ -37,6 +37,10 @@ class NovaBirdIndexer(
 
     override suspend fun indexChanges(): IndexStats {
         val engine = core.engine()
+        // new text normalisation of the core (like the desktop): every message is read again once
+        if (engine.call("checkTextNorm") == "true") {
+            logger.info(TAG) { "Text normalisation changed: reading all messages again" }
+        }
         semanticIndex?.startFullPassIfNeeded()
         val accounts = mailStore.accounts()
         var indexed = 0
@@ -55,6 +59,8 @@ class NovaBirdIndexer(
         semanticIndex?.removeOrphans()
         // narrow index for from:name; an existing index gets it here once (the core creates it only for an empty index)
         engine.call("ensureAuthorIndex")
+        // own word list (compounds and typos, also words of a single mail); only when the index changed
+        engine.call("refreshVocabWords", (indexed >= VOCAB_FORCE_AFTER).toString())
 
         val total = engine.withMainDatabase { db ->
             db.select("SELECT count(*) FROM messages", JsonArray(emptyList())).single().jsonArray[0].jsonPrimitive.long
@@ -226,5 +232,8 @@ class NovaBirdIndexer(
     private companion object {
         const val DEFAULT_BATCH_SIZE = 100
         const val DEFAULT_PAGE_SIZE = 2000
+
+        /** After this many (re)indexed messages the word list is rebuilt even if no message came or went. */
+        const val VOCAB_FORCE_AFTER = 500
     }
 }

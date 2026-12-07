@@ -9,6 +9,8 @@
 import "./polyfills.js";
 import * as core from "../novabird-search/src/search.js";
 import { toRecord, textFromParts, attachmentsFromParts } from "../novabird-search/src/indexer/record.js";
+import { cleanBody } from "../novabird-search/src/text/clean.js";
+import { TEXT_NORM_VERSION } from "../novabird-search/src/util/normalize.js";
 
 export function createAndroidAdapter(handle = 0) {
   return {
@@ -50,6 +52,7 @@ const searchResult = (r) =>
     relevant: r.relevant ?? [],
     more: r.more === true,
     age: r.age ?? {},
+    partial: r.partial ?? null,
   });
 
 // textWithoutChip: längere Anfragen und längere Wortstücke werden nicht durchprobiert
@@ -62,7 +65,38 @@ globalThis.NovaBird = {
   db,
   async migrate() {
     caps = await core.migrate(db);
+    // eigene Wortliste (vocab_words, auch seltene Wörter): gilt, sobald sie einmal gebaut ist (wie background.js am PC)
+    caps = { ...caps, vocabWords: caps.ftsMode !== "fts4" && (await core.vocabWordsBuiltAt(db).catch(() => 0)) > 0 };
     return JSON.stringify(caps);
+  },
+  /**
+   * Textnormalisierung des Index wie am PC (meta text_norm, TEXT_NORM_VERSION): weicht sie ab, passen die alten Einträge
+   * nicht mehr. Dann werden die Fingerabdrücke in nb_android_messages geleert, der Indexer liest jede Mail einmal neu ein
+   * (die Zuordnung zu K-9 bleibt, Treffer öffnen sich währenddessen weiter). Antwort: true = neu einlesen.
+   */
+  async checkTextNorm() {
+    const rows = await db.select("SELECT value FROM meta WHERE key = 'text_norm'", [], ["value"]);
+    if (String(rows[0]?.value ?? "") === String(TEXT_NORM_VERSION)) return "false";
+    await db.batch([
+      { sql: "UPDATE nb_android_messages SET fingerprint = ''", params: [] },
+      { sql: "INSERT OR REPLACE INTO meta(key, value) VALUES ('text_norm', ?)", params: [String(TEXT_NORM_VERSION)] },
+    ]);
+    return "true";
+  },
+  /**
+   * Eigene Wortliste (vocab_words) für Wortmitte und Tippfehler auffrischen, wie refreshVocab am PC: nur wenn Mails dazukamen
+   * oder wegfielen (max(id)/count), oder mit force nach vielen geänderten Mails (Neueinlesen). Antwort: true = aufgefrischt.
+   */
+  async refreshVocabWords(force) {
+    if (caps.ftsMode === "fts4") return "false";
+    const [r] = await db.select("SELECT max(id) AS m, count(*) AS c FROM messages", [], ["m", "c"]);
+    const mark = `${r?.m ?? 0}/${r?.c ?? 0}`;
+    const [have] = await db.select("SELECT value FROM meta WHERE key = 'vocab_words_mark'", [], ["value"]);
+    if (caps.vocabWords && force !== "true" && mark === String(have?.value ?? "")) return "false";
+    await core.refreshVocabWords(db);
+    await db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('vocab_words_mark', ?)", [mark]);
+    caps = { ...caps, vocabWords: true };
+    return "true";
   },
   /**
    * Schmaler Index der Absendernamen (von:name, Namensauflösung): migrate() legt ihn nur bei leerem Index an, einen
@@ -150,16 +184,19 @@ globalThis.NovaBird = {
   },
   /**
    * items: [{ header, part, refs }] (part wie messages.getFull) -> Datensätze wie indexer/indexer.js, dann in den Index.
-   * Antwort: [{ id, subject, body }] je Datensatz für die Vektoren (Betreff und bereinigter Text wie textOf in
-   * semantic/main.js; body gekürzt, Kotlin kürzt genau wie clip()).
+   * Antwort: [{ id, subject, body }] je Datensatz für die Vektoren (Betreff und eigener Text der Mail, cleanBody wie textOf
+   * in semantic/main.js, ohne Weitergeleitetes; body gekürzt, Kotlin kürzt genau wie clip()).
    */
   async upsert(itemsJson, now) {
     const items = JSON.parse(itemsJson);
-    const records = items.map((it) =>
-      toRecord(it.header, { content: textFromParts(it.part), attachments: attachmentsFromParts(it.part), refs: it.refs }),
+    const contents = items.map((it) => textFromParts(it.part));
+    const records = items.map((it, i) =>
+      toRecord(it.header, { content: contents[i], attachments: attachmentsFromParts(it.part), refs: it.refs }),
     );
     await core.repository.upsertMessages(db, caps, records, Number(now));
-    return JSON.stringify(records.map((r) => ({ id: r.headerMessageId, subject: r.subject, body: r.body.slice(0, 1300) })));
+    return JSON.stringify(
+      records.map((r, i) => ({ id: r.headerMessageId, subject: r.subject, body: cleanBody(contents[i]).slice(0, 1300) })),
+    );
   },
   /** keys: [{ headerMessageId, folderId }] */
   async remove(keysJson) {

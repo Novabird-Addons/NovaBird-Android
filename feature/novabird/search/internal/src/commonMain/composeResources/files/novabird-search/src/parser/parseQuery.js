@@ -499,6 +499,12 @@ function extractPersons(rest, q, ctx, entry) {
       if (capsOnly && !/^\p{Lu}/u.test(name) && !name.includes("@")) return m;
       const person = personFromToken(name, ctx);
       if (!person) return m;
+      // Natürlich geschrieben („Protokoll von Sitzung“): nur ein Absender, wenn es ihn gibt. resolvePeople macht das Wort sonst
+      // wieder zum Suchbegriff. „von:X“ (Operator) und Adressen bleiben feste Filter.
+      if (person.name && (key === "from" || key === "involves")) {
+        const clean = sanitizeTerm(person.name).toLowerCase();
+        if (clean && !clean.includes(" ") && clean.length >= 2) person.loose = { word: clean, terms: ctx.stems(clean) };
+      }
       addPerson(list, person);
       return " ";
     });
@@ -521,11 +527,36 @@ function extractFolder(rest, q, ctx, entry) {
   return rest;
 }
 
+/**
+ * Aufeinanderfolgende Zahlen („99 123 456“, „+49 170 1234567“) sind meist EINE Nummer: zu „99-123-456“ verbinden, dann gilt sie
+ * wie eine Bindestrich-Nummer als Phrase und wird zusätzlich zusammengezogen gesucht (buildSql, text/numbers.js). Nur ab zwei
+ * Gruppen und fünf Ziffern.
+ */
+function joinNumberTokens(tokens) {
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (/^\d+$/.test(tokens[i])) {
+      let j = i;
+      while (j + 1 < tokens.length && /^\d+$/.test(tokens[j + 1]) && j - i < 7) j++;
+      const group = tokens.slice(i, j + 1);
+      if (group.length >= 2 && group.join("").length >= 5) {
+        out.push(group.join("-"));
+        i = j;
+        continue;
+      }
+    }
+    out.push(tokens[i]);
+  }
+  return out;
+}
+
 function extractTerms(rest, q, ctx) {
-  const tokens = rest
-    .split(/\s+/)
-    .map((t) => t.replace(/^[^\p{L}\p{N}-]+|[^\p{L}\p{N}]+$/gu, ""))
-    .filter(Boolean);
+  const tokens = joinNumberTokens(
+    rest
+      .split(/\s+/)
+      .map((t) => t.replace(/^[^\p{L}\p{N}-]+|[^\p{L}\p{N}]+$/gu, ""))
+      .filter(Boolean),
+  );
   let pendingOr = false;
   let negateNext = false;
   for (const tok of tokens) {

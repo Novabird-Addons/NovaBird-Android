@@ -3,6 +3,7 @@ package org.novabird.feature.search.internal.indexer
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isLessThan
@@ -106,7 +107,8 @@ class NovaBirdIndexerTest {
         assertThat(ids(search("naechsten Wochen"))).containsExactly("m10@firma.example") // umlauts folded
         assertThat(ids(search("von mir an Petra"))).containsExactly("m12@firma.example")
         assertThat(ids(search("markiert im Archiv"))).containsExactly("m12@firma.example")
-        assertThat(ids(search("Urlaubswünsche"))).containsExactly() // quoted text is not indexed
+        // quoted text: found, but ranked lower than own text
+        assertThat(ids(search("Urlaubswünsche"))).containsExactly("m12@firma.example")
         assertThat(ids(search("von Jonas"))).containsExactly("m10@firma.example")
         assertThat(ids(search("ignorieren im Papierkorb"))).containsExactly("k9-2-u13@novabird.invalid")
     }
@@ -269,6 +271,57 @@ class NovaBirdIndexerTest {
         assertThat(ids(search("ignorieren", includeTrash = true))).containsExactly()
         assertThat(search("Urlaubsplanung im Papierkorb").hits.single().location)
             .isEqualTo(MessageLocation(ACCOUNT, folderId = 2, uid = "u12"))
+    }
+
+    @Test
+    fun `forwarded content, numbers, rare words and one word less like on the PC`() = runBlocking<Unit> {
+        mailStore.addFolder(1, "INBOX", "inbox")
+        mailStore.insertMessage(
+            id = 20, folderId = 1, uid = "u20", messageId = "<m20@firma.example>",
+            subject = "WG: Strom", date = day(2026, 10, 2),
+            sender = "petra.schneider@firma.example;\u0001Petra Schneider", to = "leitung@firma.example",
+            root = text(
+                "text/plain",
+                null,
+                "utf-8",
+                "Zur Info.\n\n-------- Weitergeleitete Nachricht --------\nBetreff: Strom\n" +
+                    "Von: Stadtwerke <info@stadtwerke.example>\n\nIhr Wartungsvertrag hat die Kundennummer 99-123-456.",
+            ),
+        )
+        mailStore.insertMessage(
+            id = 21, folderId = 1, uid = "u21", messageId = "<m21@firma.example>",
+            subject = "Rechnung Dezember", date = day(2026, 10, 3),
+            sender = "kanzlei@steuer.example;\u0001Steuerbüro", to = "leitung@firma.example",
+            root = text("text/plain", null, "utf-8", "Die Rechnung für Dezember und die Wartung liegen bei."),
+        )
+
+        testSubject.indexChanges()
+
+        assertThat(ids(search("Wartungsvertrag"))).containsExactly("m20@firma.example") // forwarded part
+        assertThat(ids(search("99123456"))).containsExactly("m20@firma.example") // number joined
+        assertThat(ids(search("vertrag"))).containsExactly("m20@firma.example") // middle of a word of one mail
+        assertThat(search("Wartungsvetrag").suggestion).isEqualTo("wartungsvertrag") // typo of a word of one mail
+        val partial = search("rechnung dezember zebrastreifen")
+        assertThat(ids(partial)).containsExactly("m21@firma.example")
+        assertThat(partial.missingWords).containsExactly("zebrastreifen")
+        assertThat(search("rechnung dezember").missingWords).isEmpty()
+    }
+
+    @Test
+    fun `an index of an older text normalisation is read again once`() = runBlocking<Unit> {
+        fillMailbox()
+        testSubject.indexChanges()
+        core.engine().withMainDatabase { db ->
+            db.execute("UPDATE meta SET value = '2' WHERE key = 'text_norm'", JsonArray(emptyList()))
+        }
+
+        val again = testSubject.indexChanges()
+        val after = testSubject.indexChanges()
+
+        assertThat(again.indexed).isEqualTo(4)
+        assertThat(after.indexed).isEqualTo(0)
+        assertThat(search("Urlaubsplanung").hits.single().location)
+            .isEqualTo(MessageLocation(ACCOUNT, folderId = 3, uid = "u12"))
     }
 
     @Test

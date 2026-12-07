@@ -68,6 +68,9 @@ class CoreTestSuiteTest {
     @Test
     fun `indexer (Thunderbird variant, fake messenger)`() = runSuite("indexer.test.js")
 
+    @Test
+    fun `recall (forwarded, quoted, numbers, rare words, one word less, hints)`() = runSuite("recall.test.js")
+
     private fun runSuite(file: String) = runBlocking {
         val results = runJsSuite("novabird-search/tests/$file")
         val deviations = results.filter { !it.ok && knownDeviation(it.name) != null }
