@@ -249,6 +249,7 @@ constructor(
         )
         put("limit", options.limit)
         put("includeTrash", options.includeTrash)
+        put("partial", options.oneWordLess)
         put("now", now())
         putJsonArray("myEmails") { (options.myEmails + ownEmails()).distinct().forEach { add(it.lowercase()) } }
         putJsonArray("langs") { options.languages.ifEmpty { defaultLanguages() }.forEach { add(it) } }

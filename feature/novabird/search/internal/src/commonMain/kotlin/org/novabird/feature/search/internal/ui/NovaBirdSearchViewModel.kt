@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import net.thunderbird.core.logging.Logger
 import net.thunderbird.core.ui.contract.mvi.BaseViewModel
 import org.novabird.feature.search.NovaBirdSearch
+import org.novabird.feature.search.SearchOptions
 import org.novabird.feature.search.SearchResult
 import org.novabird.feature.search.internal.ui.NovaBirdSearchContract.Effect
 import org.novabird.feature.search.internal.ui.NovaBirdSearchContract.Event
@@ -19,6 +20,7 @@ internal class NovaBirdSearchViewModel(
     private val search: NovaBirdSearch,
     private val logger: Logger,
     private val debounceMillis: Long = DEBOUNCE_MILLIS,
+    private val oneWordLessPauseMillis: Long = ONE_WORD_LESS_PAUSE_MILLIS,
 ) : BaseViewModel<State, Event, Effect>(State()),
     NovaBirdSearchContract.ViewModel {
 
@@ -28,7 +30,7 @@ internal class NovaBirdSearchViewModel(
         when (event) {
             is Event.QueryChanged -> {
                 updateState { it.copy(query = event.query) }
-                launchSearch(delayMillis = debounceMillis) { search.search(event.query) }
+                launchSearch(delayMillis = debounceMillis) { searchWhileTyping(event.query) }
             }
 
             Event.Submit -> launchSearch(delayMillis = 0) { search.search(state.value.query) }
@@ -89,6 +91,17 @@ internal class NovaBirdSearchViewModel(
         }
     }
 
+    /**
+     * While typing without "one word less" (one more search per word, under QuickJS not stoppable once started): only if
+     * nothing matches all words and the typing pauses, the search runs again with it. Typing on cancels the wait.
+     */
+    private suspend fun searchWhileTyping(text: String): SearchResult {
+        val quick = search.search(text, SearchOptions(oneWordLess = false))
+        if (quick.hits.isNotEmpty() || quick.isEmptyQuery || text.trim().split(WHITESPACE).size < 2) return quick
+        delay(oneWordLessPauseMillis)
+        return search.search(text)
+    }
+
     private suspend fun textWithoutChip(text: String, previous: SearchResult, chipId: String): String? {
         val result = runCatching { search.textWithoutChip(text, previous, chipId) }
         result.exceptionOrNull()?.let { e ->
@@ -100,5 +113,7 @@ internal class NovaBirdSearchViewModel(
 
     private companion object {
         const val DEBOUNCE_MILLIS = 300L
+        const val ONE_WORD_LESS_PAUSE_MILLIS = 1000L
+        val WHITESPACE = Regex("\\s+")
     }
 }

@@ -109,6 +109,11 @@ data class SearchOptions(
      * (the app's language and English, like the desktop).
      */
     val languages: List<String> = emptyList(),
+    /**
+     * No hit with all words: also look for the hits that lack exactly one word ([SearchResult.missingWords]). Costs one
+     * search per word; while typing it waits for a pause (a running search can't be stopped).
+     */
+    val oneWordLess: Boolean = true,
 )
 
 enum class SearchSort {

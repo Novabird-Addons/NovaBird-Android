@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -45,6 +46,29 @@ class NovaBirdSearchViewModelTest {
 
         assertThat(search.queries).containsExactly("speiseplan")
         assertThat(testSubject.state.value.result?.parsedQuery).isEqualTo("q:speiseplan")
+    }
+
+    @Test
+    fun `typing leaves one word less to a pause, submit tries it at once`() = runTest(dispatcher) {
+        testSubject.event(Event.QueryChanged("rechnung dezember zebra"))
+        advanceUntilIdle()
+        assertThat(search.calls).containsExactly("rechnung dezember zebra" to false, "rechnung dezember zebra" to true)
+
+        search.calls.clear()
+        testSubject.event(Event.QueryChanged("rechnung dezember zebra x"))
+        advanceTimeBy(400) // quick search done, pause not over
+        testSubject.event(Event.QueryChanged("rechnung dezember"))
+        advanceUntilIdle()
+        assertThat(search.calls).containsExactly(
+            "rechnung dezember zebra x" to false,
+            "rechnung dezember" to false,
+            "rechnung dezember" to true,
+        )
+
+        search.calls.clear()
+        testSubject.event(Event.Submit)
+        advanceUntilIdle()
+        assertThat(search.calls).containsExactly("rechnung dezember" to true)
     }
 
     @Test
@@ -106,6 +130,7 @@ class NovaBirdSearchViewModelTest {
 
     private class FakeSearch : NovaBirdSearch {
         val queries = mutableListOf<String>()
+        val calls = mutableListOf<Pair<String, Boolean>>()
         val removedChips = mutableListOf<Pair<String, String>>()
         var fail = false
         var similarHangs = false
@@ -118,6 +143,7 @@ class NovaBirdSearchViewModelTest {
         override suspend fun search(text: String, options: SearchOptions): SearchResult {
             if (fail) error("kaputt")
             queries += text
+            calls += text to options.oneWordLess
             return result(text, suggestion = if (text == "rechnnung") "rechnung" else null)
         }
 

@@ -18,6 +18,7 @@ import { expandCompounds } from "./query/compounds.js";
  * @param options { now, myEmails, sort, limit, offset, lookupContacts, includeTrash, langs, dateOrder, filters, ageLevel }
  *                ageLevel: Abwertung älterer Mails bei Relevanz ("off" | "normal" | "strong", Standard normal; query/rank.js)
  *                langs: Sprachen des Parsers (Standard ["de"]); dateOrder: "dmy" | "mdy" für 3/4/2026
+ *                partial: false = bei 0 Treffern keinen Rückfall „ein Wort weniger“ versuchen (Standard: an)
  *                filters: { unread, attachment, dateFrom, dateTo } aus der Oberfläche (Haken, Zeitfenster) – wirken in der
  *                Abfrage selbst, also vor der Höchstzahl (wie getippte Angaben „ungelesen“, „anh:ja“, „seit:“)
  * Ergebnis zusätzlich more: true, wenn es mehr Treffer als limit gibt (die Liste ist dann gekürzt).
@@ -58,7 +59,8 @@ export async function search(db, caps, input, options = {}) {
   // Keine Treffer mit allen Wörtern: Tippfehler-Vorschlag aus der Wortliste (nur FTS5) – auch wenn der Rückfall danach Treffer
   // ohne ein Wort findet („Rechnug Dezember Strom“: Vorschlag „Rechnung“ UND Treffer ohne „rechnug“)
   const strictEmpty = !res.rows.length;
-  if (strictEmpty && typeof input === "string" && caps.ftsMode !== "fts4") {
+  // options.partial === false: ohne Rückfall (z. B. Android beim Tippen – dort lässt sich eine laufende Suche nicht abbrechen)
+  if (strictEmpty && options.partial !== false && typeof input === "string" && caps.ftsMode !== "fts4") {
     const r = await partialMatches(base, expand, run, limit);
     if (r) ({ res, partial } = { res: r.res, partial: r.partial });
   }

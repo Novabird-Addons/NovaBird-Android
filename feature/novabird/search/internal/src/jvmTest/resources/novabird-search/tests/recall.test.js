@@ -144,6 +144,12 @@ describe("Suche: Fälle, die früher nichts fanden", async () => {
     expect(r.partial?.missing).toEqual(["rechnug"]);
     expect(r.rows.map((x) => x.subject)).toEqual(["Rechnung Dezember"]);
   });
+  it("Rückfall abschaltbar (partial: false), Vorschlag bleibt", async () => {
+    const r = await find("Rechnug Dezember Strom", { partial: false });
+    expect(r.rows).toEqual([]);
+    expect(r.partial).toBe(null);
+    expect(r.suggest?.text).toBe("rechnung Dezember Strom");
+  });
   it("Rückfall nicht bei einem einzigen Wort und nicht, wenn alle Wörter treffen", async () => {
     expect((await find("Zebrastreifen")).partial).toBe(null);
     expect((await find("Ofen geliefert")).partial).toBe(null);
