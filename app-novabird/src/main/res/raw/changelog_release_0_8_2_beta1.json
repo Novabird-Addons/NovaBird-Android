@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "0.8.2-beta1",
+  "versioncode": 80201,
+  "date": "2026-12-08",
+  "notes": [
+    {
+      "type": "added",
+      "text": "Search finds text in forwarded and quoted parts (ranked lower), numbers written with dashes or spaces (\"99-123-456\" finds \"99123456\") and parts of rare words (\"vertrag\" finds \"Wartungsvertrag\")"
+    },
+    {
+      "type": "added",
+      "text": "Search: if no mail contains all words, it shows the hits that lack one word and names it; while typing this waits for a short pause, Enter shows it at once"
+    },
+    {
+      "type": "changed",
+      "text": "Search: \"Did you mean\" also knows words of a single mail. After the update the search index is read again once, which takes a while on large mailboxes"
+    }
+  ]
+}
